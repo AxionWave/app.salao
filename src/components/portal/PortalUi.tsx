@@ -178,7 +178,7 @@ export function GradeHorarios({
         );
     }
     return (
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8">
             {livres.map((h) => {
                 const ativo = selecionado?.inicio === h.inicio;
                 return (

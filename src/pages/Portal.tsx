@@ -589,7 +589,7 @@ export default function PortalPage() {
         >
             <div
                 ref={topo}
-                className={`mx-auto flex w-full max-w-xl scroll-mt-4 flex-col gap-4 ${passo === 'confirmar' ? 'md:max-w-4xl' : ''}`}
+                className="mx-auto flex w-full max-w-xl scroll-mt-4 flex-col gap-4 md:max-w-5xl lg:max-w-6xl"
             >
                 <header className="flex items-start gap-4">
                     {pagina.empresa.logoUrl && (
@@ -666,20 +666,22 @@ export default function PortalPage() {
                             </p>
                         ) : (
                             <div className="flex flex-col gap-2">
-                                {pagina.servicos.map((s) => (
-                                    <Opcao
-                                        key={s.id}
-                                        selecionado={servicoIds.includes(s.id)}
-                                        onClick={() =>
-                                            setServicoIds((ids) =>
-                                                ids.includes(s.id) ? ids.filter((x) => x !== s.id) : [...ids, s.id],
-                                            )
-                                        }
-                                        titulo={s.nome}
-                                        detalhe={formatarDuracaoMinutos(s.duracaoMinutos)}
-                                        lateral={s.preco > 0 ? brl.format(s.preco) : undefined}
-                                    />
-                                ))}
+                                <div className="grid gap-2 md:grid-cols-2">
+                                    {pagina.servicos.map((s) => (
+                                        <Opcao
+                                            key={s.id}
+                                            selecionado={servicoIds.includes(s.id)}
+                                            onClick={() =>
+                                                setServicoIds((ids) =>
+                                                    ids.includes(s.id) ? ids.filter((x) => x !== s.id) : [...ids, s.id],
+                                                )
+                                            }
+                                            titulo={s.nome}
+                                            detalhe={formatarDuracaoMinutos(s.duracaoMinutos)}
+                                            lateral={s.preco > 0 ? brl.format(s.preco) : undefined}
+                                        />
+                                    ))}
+                                </div>
                                 <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
                                     {escolhidos.length > 1
                                         ? `${escolhidos.length} escolhidos, feitos em sequência: ${formatarDuracaoMinutos(duracao)} no total${preco > 0 ? ` · ${brl.format(preco)}` : ''}.`
@@ -712,7 +714,7 @@ export default function PortalPage() {
                 {passo === 'profissional' && (
                     <Cartao>
                         <Titulo voltar={() => irPara('servicos')}>Com quem?</Titulo>
-                        <div className="flex flex-col gap-2">
+                        <div className="grid gap-2 md:grid-cols-2">
                             <Opcao
                                 selecionado={profissionalId === null}
                                 onClick={() => {
