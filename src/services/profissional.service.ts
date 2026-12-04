@@ -13,6 +13,7 @@ export interface Profissional {
     pessoaId: number | null;
     nome: string;
     cor: string;
+    fotoToken: string | null;
     ativo: boolean;
     disponibilidades: Intervalo[];
     dataCriacao: string;
@@ -23,6 +24,7 @@ export interface SalvarProfissional {
     nome: string;
     pessoaId: number;
     cor: string;
+    fotoToken?: string | null;
     ativo: boolean;
     disponibilidades: Intervalo[];
 }

@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import MeusHorarios from '@/components/portal/MeusHorarios';
+import { MenuContaCliente } from '@/components/portal/MenuContaCliente';
+import { PortalEntrar } from '@/components/portal/PortalEntrar';
 import {
     AdicionarAgenda,
+    AvatarProfissional,
     brl,
     Cartao,
     GradeHorarios,
@@ -36,7 +39,7 @@ import {
 const DIAS_VISIVEIS = 60;
 const ESPERA_REENVIO = 30;
 
-type Passo = 'servicos' | 'profissional' | 'horario' | 'email' | 'codigo' | 'cadastro' | 'confirmar' | 'feito' | 'meus';
+type Passo = 'servicos' | 'horario' | 'email' | 'codigo' | 'cadastro' | 'confirmar' | 'feito' | 'meus';
 
 const fimDe = (inicio: string, minutos: number) => new Date(new Date(inicio).getTime() + minutos * 60_000).toISOString();
 
@@ -137,7 +140,7 @@ export default function PortalPage() {
     const [pagina, setPagina] = useState<PaginaPortal | null>(null);
     const [naoExiste, setNaoExiste] = useState(false);
     const [erroPagina, setErroPagina] = useState('');
-    const [passo, setPasso] = useState<Passo>('servicos');
+    const [passo, setPasso] = useState<Passo>(() => (sessaoSalva() ? 'servicos' : 'email'));
     const [erro, setErro] = useState('');
     const [ocupado, setOcupado] = useState(false);
 
@@ -147,13 +150,15 @@ export default function PortalPage() {
     const [horarios, setHorarios] = useState<HorariosPortal | null>(null);
     const [carregandoHorarios, setCarregandoHorarios] = useState(false);
     const [horario, setHorario] = useState<Horario | null>(null);
+    /** No mobile o calendário pode recolher para dar espaço aos horários. */
+    const [calendarioAberto, setCalendarioAberto] = useState(true);
 
     const [sessao, setSessao] = useState<SessaoCliente | null>(() => sessaoSalva());
     const [email, setEmail] = useState(() => sessaoSalva()?.conta.email ?? '');
     const [codigo, setCodigo] = useState('');
     const [senha, setSenha] = useState('');
     /** Na tela de entrar: código por e-mail (padrão) ou senha da conta Lyra. */
-    const [modoEntrar, setModoEntrar] = useState<'codigo' | 'senha'>('codigo');
+    const [modoEntrar, setModoEntrar] = useState<'codigo' | 'senha'>('senha');
     const [reenvioEm, setReenvioEm] = useState(0);
     const [nome, setNome] = useState('');
     const [telefone, setTelefone] = useState('');
@@ -172,6 +177,14 @@ export default function PortalPage() {
     useEffect(() => {
         passoAtual.current = passo;
     }, [passo]);
+
+    /** Sem sessão: só o gate de login (e a página de erro). */
+    useEffect(() => {
+        if (sessao) return;
+        if (passo === 'email' || passo === 'codigo') return;
+        setDestino((d) => (passo === 'meus' ? 'meus' : d));
+        setPasso('email');
+    }, [sessao, passo]);
 
     useEffect(() => {
         let vivo = true;
@@ -209,6 +222,7 @@ export default function PortalPage() {
                 if (vivo && axios.isAxiosError(e) && e.response?.status === 401) {
                     salvarSessao(null);
                     setSessao(null);
+                    setPasso('email');
                 }
             });
         return () => {
@@ -270,11 +284,11 @@ export default function PortalPage() {
     const [carregados, setCarregados] = useState('');
 
     const carregarHorarios = useCallback(async () => {
-        if (!dia || servicoIds.length === 0) return;
+        if (!dia || profissionalId == null || servicoIds.length === 0) return;
         setCarregandoHorarios(true);
         try {
             setHorarios(await portalService.horarios(endereco, dia, servicoIds, profissionalId));
-            setCarregados(`${dia}|${servicoIds.join(',')}|${profissionalId ?? ''}`);
+            setCarregados(`${dia}|${servicoIds.join(',')}|${profissionalId}`);
         } catch (e) {
             setHorarios(null);
             setErro(mensagemErroHttp(e));
@@ -284,8 +298,13 @@ export default function PortalPage() {
     }, [endereco, dia, servicoIds, profissionalId]);
 
     useEffect(() => {
-        if (passo === 'horario') void carregarHorarios();
-    }, [passo, carregarHorarios]);
+        if (passo !== 'horario') return;
+        if (aptos.length === 1 && profissionalId !== aptos[0].id) {
+            setProfissionalId(aptos[0].id);
+            return;
+        }
+        void carregarHorarios();
+    }, [passo, carregarHorarios, aptos, profissionalId]);
 
     const livres: Horario[] = useMemo(
         () => juntarHorarios(horarios?.profissionais ?? [], profissionalId),
@@ -297,10 +316,19 @@ export default function PortalPage() {
         setSessao(null);
         setFamilia([]);
         setParaId(null);
-        if (passo === 'meus') setPasso('servicos');
+        setServicoIds([]);
+        setProfissionalId(null);
+        setHorario(null);
+        setObservacoes('');
+        setFeito(null);
+        setDestino('agendar');
+        setModoEntrar('senha');
+        setCodigo('');
+        setSenha('');
+        setPasso('email');
     };
 
-    /** Depois do horário: entra se precisar, completa o cadastro se faltar, e confirma. */
+    /** Depois do horário: completa cadastro se faltar e confirma (login se a sessão caiu). */
     const seguirComSessao = (s: SessaoCliente | null) => {
         if (!s) {
             setDestino('agendar');
@@ -314,6 +342,25 @@ export default function PortalPage() {
             return;
         }
         irPara('confirmar');
+    };
+
+    /** Após login no gate: meus horários, retomar agendamento, ou ir aos serviços. */
+    const aposAutenticar = (s: SessaoCliente) => {
+        if (destino === 'meus') {
+            irPara('meus');
+            return;
+        }
+        if (horario) {
+            seguirComSessao(s);
+            return;
+        }
+        if (!s.conta.nome || !s.conta.telefone) {
+            setNome(s.conta.nome ?? '');
+            setTelefone(s.conta.telefone ?? '');
+            irPara('cadastro');
+            return;
+        }
+        irPara('servicos');
     };
 
     const sessaoCaiu = useCallback(
@@ -350,8 +397,15 @@ export default function PortalPage() {
             return;
         }
         const faz = (pid: number) => ids.every((id) => pagina.servicos.find((s) => s.id === id)?.profissionalIds.includes(pid));
+        const aptosNovos = pagina.profissionais.filter((p) => faz(p.id));
         setServicoIds(ids);
-        setProfissionalId(pagina.profissionais.some((p) => p.id === a.profissionalId) && faz(a.profissionalId) ? a.profissionalId : null);
+        setProfissionalId(
+            pagina.profissionais.some((p) => p.id === a.profissionalId) && faz(a.profissionalId)
+                ? a.profissionalId
+                : aptosNovos.length === 1
+                  ? aptosNovos[0].id
+                  : null,
+        );
         setHorario(null);
         setDia(hojeNoFuso(pagina.fusoHorario));
         irPara('horario');
@@ -379,8 +433,7 @@ export default function PortalPage() {
             const s = await portalService.entrar(endereco, email.trim(), codigo);
             salvarSessao(s);
             setSessao(s);
-            if (destino === 'meus') irPara('meus');
-            else seguirComSessao(s);
+            aposAutenticar(s);
         } catch (e) {
             setErro(mensagemErroHttp(e));
         } finally {
@@ -396,8 +449,7 @@ export default function PortalPage() {
             salvarSessao(s);
             setSessao(s);
             setSenha('');
-            if (destino === 'meus') irPara('meus');
-            else seguirComSessao(s);
+            aposAutenticar(s);
         } catch (e) {
             setErro(mensagemErroHttp(e));
         } finally {
@@ -414,7 +466,9 @@ export default function PortalPage() {
             const s = { ...sessao, conta };
             salvarSessao(s);
             setSessao(s);
-            irPara('confirmar');
+            if (horario) irPara('confirmar');
+            else if (destino === 'meus') irPara('meus');
+            else irPara('servicos');
         } catch (e) {
             if (!sessaoCaiu(e)) setErro(mensagemErroHttp(e));
         } finally {
@@ -457,16 +511,25 @@ export default function PortalPage() {
         if (!pagina || !horario) return;
         const novos = pagina.servicos.filter((s) => ids.includes(s.id));
         const aptosNovos = pagina.profissionais.filter((p) => novos.every((s) => s.profissionalIds.includes(p.id)));
-        const pid = profissionalId !== null && aptosNovos.some((p) => p.id === profissionalId) ? profissionalId : null;
+        const pid = profissionalId !== null && aptosNovos.some((p) => p.id === profissionalId) ? profissionalId : aptosNovos[0]?.id ?? null;
         setOcupado(true);
         setErro('');
         try {
+            if (pid == null) {
+                setServicoIds(ids);
+                setProfissionalId(null);
+                setHorario(null);
+                setRascunho(null);
+                irPara('horario');
+                setErro('Ninguém faz todos esses serviços juntos. Escolha de novo.');
+                return;
+            }
             const r = await portalService.horarios(endereco, dia, ids, pid);
             const cabe = juntarHorarios(r.profissionais, pid).some((h) => h.inicio === horario.inicio);
             setServicoIds(ids);
             setProfissionalId(pid);
             setHorarios(r);
-            setCarregados(`${dia}|${ids.join(',')}|${pid ?? ''}`);
+            setCarregados(`${dia}|${ids.join(',')}|${pid}`);
             setRascunho(null);
             if (!cabe) {
                 const total = novos.reduce((soma, s) => soma + s.duracaoMinutos, 0);
@@ -528,7 +591,39 @@ export default function PortalPage() {
         );
     }
 
-    const nomeProfissional = profissional?.nome ?? (aptos.length === 1 ? aptos[0].nome : null);
+    const noGate = passo === 'email' || passo === 'codigo';
+
+    if (noGate) {
+        return (
+            <PortalEntrar
+                empresa={pagina.empresa}
+                apresentacao={pagina.apresentacao}
+                etapa={passo === 'codigo' ? 'codigo' : 'email'}
+                modoEntrar={modoEntrar}
+                onModoEntrar={(m) => {
+                    setModoEntrar(m);
+                    setErro('');
+                }}
+                destino={destino}
+                email={email}
+                onEmail={setEmail}
+                senha={senha}
+                onSenha={setSenha}
+                codigo={codigo}
+                onCodigo={setCodigo}
+                ocupado={ocupado}
+                erro={erro}
+                reenvioEm={reenvioEm}
+                onPedirCodigo={() => void pedirCodigo()}
+                onEntrarCodigo={() => void entrar()}
+                onEntrarSenha={() => void entrarComSenha()}
+                onReenviar={() => void pedirCodigo()}
+                onTrocarEmail={() => irPara('email')}
+            />
+        );
+    }
+
+    const profissionalResumo = profissional ?? (aptos.length === 1 ? aptos[0] : null);
     const rotulo = { color: 'var(--muted-foreground)' };
     const resumo = (
         <div className="flex flex-col gap-4">
@@ -547,15 +642,23 @@ export default function PortalPage() {
                         {horario.hora} às {horaLocal(fimDe(horario.inicio, duracao), pagina.fusoHorario)}
                         <span style={rotulo}> · {formatarDuracaoMinutos(duracao)}</span>
                     </p>
-                    <p className="mt-2 text-sm" style={rotulo}>
-                        {nomeProfissional ? (
+                    <div className="mt-2 flex items-center gap-2 text-sm" style={rotulo}>
+                        {profissionalResumo ? (
                             <>
-                                Com <span style={{ color: 'var(--ink)' }}>{nomeProfissional}</span>
+                                <AvatarProfissional
+                                    nome={profissionalResumo.nome}
+                                    cor={profissionalResumo.cor}
+                                    fotoUrl={profissionalResumo.fotoUrl}
+                                    tamanho={28}
+                                />
+                                <span>
+                                    Com <span style={{ color: 'var(--ink)' }}>{profissionalResumo.nome}</span>
+                                </span>
                             </>
                         ) : (
                             'Com quem estiver livre no horário'
                         )}
-                    </p>
+                    </div>
                 </div>
             )}
             <div>
@@ -611,50 +714,74 @@ export default function PortalPage() {
                 ref={topo}
                 className="mx-auto flex w-full max-w-xl scroll-mt-4 flex-col gap-4 md:max-w-5xl lg:max-w-6xl"
             >
-                <header className="flex items-start gap-4">
-                    {pagina.empresa.logoUrl && (
-                        <img
-                            src={pagina.empresa.logoUrl}
-                            alt=""
-                            className="h-14 w-14 shrink-0 rounded-lyra object-cover"
-                            style={{ background: 'var(--panel)' }}
-                        />
-                    )}
-                    <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--copper)' }}>
-                            Agendamento online
-                        </p>
-                        <h1 className="font-display text-2xl font-semibold" style={{ color: 'var(--ink)' }}>
-                            {pagina.empresa.nome}
-                        </h1>
-                        {pagina.apresentacao && (
-                            <p className="mt-1 whitespace-pre-line text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                {pagina.apresentacao}
-                            </p>
+                <header
+                    className="flex flex-col gap-4 border-b pb-5 md:flex-row md:items-start md:justify-between md:gap-8"
+                    style={{ borderColor: 'var(--line)' }}
+                >
+                    <div className="flex min-w-0 items-start gap-4">
+                        {pagina.empresa.logoUrl ? (
+                            <img
+                                src={pagina.empresa.logoUrl}
+                                alt=""
+                                className="h-14 w-14 shrink-0 rounded-2xl object-cover sm:h-16 sm:w-16"
+                                style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}
+                            />
+                        ) : (
+                            <span
+                                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl font-display text-xl font-semibold sm:h-16 sm:w-16 sm:text-2xl"
+                                style={{
+                                    background: 'color-mix(in oklab, var(--copper) 16%, var(--card))',
+                                    color: 'var(--copper)',
+                                    border: '1px solid color-mix(in oklab, var(--copper) 25%, var(--line))',
+                                }}
+                                aria-hidden
+                            >
+                                {pagina.empresa.nome.trim().charAt(0).toUpperCase() || '?'}
+                            </span>
                         )}
-                        {(pagina.empresa.endereco || pagina.empresa.telefone) && (
-                            <p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                                {[pagina.empresa.endereco, pagina.empresa.telefone].filter(Boolean).join(' · ')}
+                        <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--copper)' }}>
+                                Agendamento online
                             </p>
+                            <h1 className="font-display text-2xl font-semibold sm:text-3xl" style={{ color: 'var(--ink)' }}>
+                                {pagina.empresa.nome}
+                            </h1>
+                            {pagina.apresentacao && (
+                                <p className="mt-1 whitespace-pre-line text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                                    {pagina.apresentacao}
+                                </p>
+                            )}
+                            {(pagina.empresa.endereco || pagina.empresa.telefone) && (
+                                <p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                                    {[pagina.empresa.endereco, pagina.empresa.telefone].filter(Boolean).join(' · ')}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end md:pt-1">
+                        {sessao ? (
+                            <MenuContaCliente
+                                conta={sessao.conta}
+                                onSair={sair}
+                                onMeusHorarios={passo !== 'meus' ? abrirMeus : undefined}
+                            />
+                        ) : (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                                <Link to="/empresas" className="underline" style={{ color: 'var(--muted-foreground)' }}>
+                                    Outras empresas
+                                </Link>
+                                <button
+                                    type="button"
+                                    className="font-medium underline"
+                                    style={{ color: 'var(--copper)' }}
+                                    onClick={abrirMeus}
+                                >
+                                    Meus horários
+                                </button>
+                            </div>
                         )}
                     </div>
                 </header>
-
-                {passo !== 'email' && passo !== 'codigo' && (
-                    <p className="flex flex-wrap gap-x-2 text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                        {sessao && <span>Entrou como {sessao.conta.email}</span>}
-                        {passo !== 'meus' && (
-                            <button type="button" className="font-medium underline" style={{ color: 'var(--copper)' }} onClick={abrirMeus}>
-                                {sessao ? 'Meus horários' : 'Já marcou? Ver meus horários'}
-                            </button>
-                        )}
-                        {sessao && (
-                            <button type="button" className="underline" onClick={sair}>
-                                sair
-                            </button>
-                        )}
-                    </p>
-                )}
 
                 {erro && passo !== 'meus' && <Alert titulo="Atenção">{erro}</Alert>}
 
@@ -717,11 +844,15 @@ export default function PortalPage() {
                                     className="mt-2"
                                     disabled={servicoIds.length === 0 || aptos.length === 0}
                                     onClick={() => {
-                                        if (profissionalId !== null && !aptos.some((p) => p.id === profissionalId)) {
+                                        const lista = aptos;
+                                        if (profissionalId !== null && !lista.some((p) => p.id === profissionalId)) {
                                             setProfissionalId(null);
                                         }
+                                        if (lista.length === 1) setProfissionalId(lista[0].id);
                                         setHorario(null);
-                                        irPara(aptos.length > 1 ? 'profissional' : 'horario');
+                                        setCalendarioAberto(true);
+                                        if (!dia && pagina) setDia(hojeNoFuso(pagina.fusoHorario));
+                                        irPara('horario');
                                     }}
                                 >
                                     Continuar
@@ -731,247 +862,196 @@ export default function PortalPage() {
                     </Cartao>
                 )}
 
-                {passo === 'profissional' && (
-                    <Cartao>
-                        <Titulo voltar={() => irPara('servicos')}>Com quem?</Titulo>
-                        <div className="grid gap-2 md:grid-cols-2">
-                            <Opcao
-                                selecionado={profissionalId === null}
-                                onClick={() => {
-                                    setProfissionalId(null);
-                                    irPara('horario');
-                                }}
-                                titulo="Sem preferência"
-                                detalhe="Mostra os horários de todos"
-                            />
-                            {aptos.map((p) => (
-                                <Opcao
-                                    key={p.id}
-                                    selecionado={profissionalId === p.id}
-                                    onClick={() => {
-                                        setProfissionalId(p.id);
-                                        irPara('horario');
-                                    }}
-                                    titulo={p.nome}
-                                />
-                            ))}
-                        </div>
-                    </Cartao>
-                )}
-
                 {passo === 'horario' && (
                     <Cartao>
-                        <Titulo voltar={() => irPara(aptos.length > 1 ? 'profissional' : 'servicos')}>Dia e horário</Titulo>
-                        <p className="-mt-2 mb-4 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                            {escolhidos.map((s) => s.nome).join(', ')} · {formatarDuracaoMinutos(duracao)}
-                            {escolhidos.length > 1 ? ' no total' : ''}. Só aparecem horários com tempo livre para tudo.{' '}
+                        <div className="mb-5 flex flex-col gap-1 sm:mb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+                            <div className="min-w-0">
+                                <Titulo voltar={() => irPara('servicos')}>Dia e horário</Titulo>
+                                <p className="-mt-2 text-sm leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
+                                    {escolhidos.map((s) => s.nome).join(', ')} · {formatarDuracaoMinutos(duracao)}
+                                    {escolhidos.length > 1 ? ' no total' : ''}.
+                                </p>
+                            </div>
                             <button
                                 type="button"
-                                className="font-medium underline"
+                                className="self-start text-sm font-medium underline sm:mb-1 sm:self-end"
                                 style={{ color: 'var(--copper)' }}
                                 onClick={() => irPara('servicos')}
                             >
-                                Alterar
-                            </button>
-                        </p>
-                        <SeletorDia
-                            dias={dias}
-                            dia={dia}
-                            onChange={(d) => {
-                                setDia(d);
-                                setHorario(null);
-                                setErro('');
-                            }}
-                        />
-                        <GradeHorarios
-                            carregando={carregandoHorarios || (carregados !== chaveHorarios && !erro)}
-                            livres={livres}
-                            selecionado={horario}
-                            onSelect={setHorario}
-                        />
-
-                        <Button className="mt-4" fullWidth disabled={!horario} onClick={() => seguirComSessao(sessao)}>
-                            Continuar
-                        </Button>
-                    </Cartao>
-                )}
-
-                {passo === 'email' && (
-                    <Cartao>
-                        <Titulo voltar={() => irPara(destino === 'meus' ? 'servicos' : 'horario')}>Entrar</Titulo>
-                        <div className="mb-4 flex gap-2 text-sm">
-                            <button
-                                type="button"
-                                className="rounded-lyra border px-3 py-1.5 font-medium"
-                                style={{
-                                    borderColor: modoEntrar === 'codigo' ? 'var(--copper)' : 'var(--line)',
-                                    background:
-                                        modoEntrar === 'codigo'
-                                            ? 'color-mix(in oklab, var(--copper) 12%, var(--panel))'
-                                            : 'var(--card)',
-                                    color: 'var(--ink)',
-                                }}
-                                onClick={() => {
-                                    setModoEntrar('codigo');
-                                    setErro('');
-                                }}
-                            >
-                                Código por e-mail
-                            </button>
-                            <button
-                                type="button"
-                                className="rounded-lyra border px-3 py-1.5 font-medium"
-                                style={{
-                                    borderColor: modoEntrar === 'senha' ? 'var(--copper)' : 'var(--line)',
-                                    background:
-                                        modoEntrar === 'senha'
-                                            ? 'color-mix(in oklab, var(--copper) 12%, var(--panel))'
-                                            : 'var(--card)',
-                                    color: 'var(--ink)',
-                                }}
-                                onClick={() => {
-                                    setModoEntrar('senha');
-                                    setErro('');
-                                }}
-                            >
-                                Senha
+                                Alterar serviços
                             </button>
                         </div>
-                        {modoEntrar === 'codigo' ? (
-                            <form
-                                className="flex flex-col gap-4"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    void pedirCodigo();
-                                }}
-                            >
-                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                    {destino === 'meus' ? 'Use o e-mail com que você marcou. ' : ''}
-                                    Mandamos um código de 6 números. Sem precisar de senha.
-                                </p>
-                                <Input
-                                    id="portal-email"
-                                    label="E-mail"
-                                    type="email"
-                                    autoComplete="email"
-                                    inputMode="email"
-                                    required
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                />
-                                <Button type="submit" disabled={ocupado || !email.includes('@')}>
-                                    {ocupado ? 'Enviando…' : 'Enviar código'}
-                                </Button>
-                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                    <Link to="/cadastro" className="underline" style={{ color: 'var(--copper)' }}>
-                                        Criar conta com senha
-                                    </Link>
-                                    {' · '}
-                                    <Link to="/empresas" className="underline" style={{ color: 'var(--copper)' }}>
-                                        Ver empresas
-                                    </Link>
-                                </p>
-                            </form>
-                        ) : (
-                            <form
-                                className="flex flex-col gap-4"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    void entrarComSenha();
-                                }}
-                            >
-                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                    Conta Lyra com senha. Serve para esta e outras empresas.
-                                </p>
-                                <Input
-                                    id="portal-email-senha"
-                                    label="E-mail"
-                                    type="email"
-                                    autoComplete="email"
-                                    required
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                />
-                                <Input
-                                    id="portal-senha"
-                                    label="Senha"
-                                    type="password"
-                                    autoComplete="current-password"
-                                    required
-                                    value={senha}
-                                    onChange={(e) => setSenha(e.target.value)}
-                                />
-                                <Button type="submit" disabled={ocupado || !email.includes('@') || senha.length < 8}>
-                                    {ocupado ? 'Entrando…' : 'Entrar'}
-                                </Button>
-                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                    <Link to="/cadastro" className="underline" style={{ color: 'var(--copper)' }}>
-                                        Criar conta
-                                    </Link>
-                                    {' · '}
-                                    <Link to="/empresas" className="underline" style={{ color: 'var(--copper)' }}>
-                                        Ver empresas
-                                    </Link>
-                                </p>
-                            </form>
-                        )}
-                    </Cartao>
-                )}
 
-                {passo === 'codigo' && (
-                    <Cartao>
-                        <Titulo voltar={() => irPara('email')}>Digite o código</Titulo>
-                        <form
-                            className="flex flex-col gap-4"
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                void entrar();
-                            }}
-                        >
-                            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                Mandamos para <strong style={{ color: 'var(--ink)' }}>{email.trim()}</strong>. Vale por 10
-                                minutos. Não chegou? Olhe a caixa de spam.
-                            </p>
-                            <Input
-                                id="portal-codigo"
-                                label="Código"
-                                inputMode="numeric"
-                                autoComplete="one-time-code"
-                                maxLength={6}
-                                required
-                                className="text-center text-xl tracking-[0.5em] tabular-nums"
-                                value={codigo}
-                                onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                            />
-                            <Button type="submit" disabled={ocupado || codigo.length !== 6}>
-                                {ocupado ? 'Entrando…' : 'Entrar'}
-                            </Button>
-                            <div className="flex flex-wrap justify-between gap-2 text-sm">
+                        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-stretch lg:gap-8 xl:gap-10">
+                            <section
+                                className="rounded-2xl border p-4 sm:p-5 lg:p-6"
+                                style={{
+                                    borderColor: 'var(--line)',
+                                    background:
+                                        'linear-gradient(180deg, color-mix(in oklab, var(--copper) 7%, var(--card)), var(--card))',
+                                }}
+                            >
                                 <button
                                     type="button"
-                                    className="underline disabled:no-underline disabled:opacity-60"
-                                    style={{ color: 'var(--muted-foreground)' }}
-                                    disabled={ocupado || reenvioEm > 0}
-                                    onClick={() => void pedirCodigo()}
+                                    className="flex w-full items-center justify-between gap-3 text-left lg:pointer-events-none"
+                                    aria-expanded={calendarioAberto}
+                                    onClick={() => setCalendarioAberto((v) => !v)}
                                 >
-                                    {reenvioEm > 0 ? `Reenviar em ${reenvioEm}s` : 'Reenviar código'}
+                                    <span>
+                                        <span
+                                            className="block text-[11px] font-semibold uppercase tracking-[0.16em]"
+                                            style={{ color: 'var(--copper)' }}
+                                        >
+                                            Dia
+                                        </span>
+                                        {dia && (
+                                            <span
+                                                className="mt-1 block text-sm font-medium capitalize lg:hidden"
+                                                style={{ color: 'var(--ink)' }}
+                                            >
+                                                {new Intl.DateTimeFormat('pt-BR', {
+                                                    weekday: 'long',
+                                                    day: 'numeric',
+                                                    month: 'long',
+                                                    timeZone: 'UTC',
+                                                }).format(new Date(`${dia}T12:00:00Z`))}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span
+                                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full lg:hidden"
+                                        style={{ border: '1px solid var(--line)', color: 'var(--muted-foreground)' }}
+                                        aria-hidden
+                                    >
+                                        <svg
+                                            width="14"
+                                            height="14"
+                                            viewBox="0 0 12 12"
+                                            fill="none"
+                                            className="transition-transform"
+                                            style={{ transform: calendarioAberto ? 'rotate(180deg)' : 'none' }}
+                                        >
+                                            <path
+                                                d="M2 4.5L6 8.5L10 4.5"
+                                                stroke="currentColor"
+                                                strokeWidth="1.6"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            />
+                                        </svg>
+                                    </span>
                                 </button>
-                                <button
-                                    type="button"
-                                    className="underline"
-                                    style={{ color: 'var(--muted-foreground)' }}
-                                    onClick={() => irPara('email')}
+                                <div className={`mt-3 ${calendarioAberto ? 'block' : 'hidden'} lg:mt-4 lg:block`}>
+                                    <SeletorDia
+                                        dias={dias}
+                                        dia={dia}
+                                        onChange={(d) => {
+                                            setDia(d);
+                                            setHorario(null);
+                                            setErro('');
+                                            setCalendarioAberto(false);
+                                        }}
+                                    />
+                                </div>
+                                {!calendarioAberto && (
+                                    <button
+                                        type="button"
+                                        className="mt-3 text-sm font-medium underline lg:hidden"
+                                        style={{ color: 'var(--copper)' }}
+                                        onClick={() => setCalendarioAberto(true)}
+                                    >
+                                        Trocar o dia
+                                    </button>
+                                )}
+                            </section>
+
+                            <div className="flex min-w-0 flex-col gap-5">
+                                <section
+                                    className="rounded-2xl border p-4 sm:p-5"
+                                    style={{ borderColor: 'var(--line)', background: 'var(--card)' }}
                                 >
-                                    Trocar e-mail
-                                </button>
+                                    <p
+                                        className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em]"
+                                        style={{ color: 'var(--copper)' }}
+                                    >
+                                        Com quem?
+                                    </p>
+                                    <div className={`grid gap-2 ${aptos.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+                                        {aptos.map((p) => (
+                                            <Opcao
+                                                key={p.id}
+                                                selecionado={profissionalId === p.id}
+                                                onClick={() => {
+                                                    setProfissionalId(p.id);
+                                                    setHorario(null);
+                                                }}
+                                                titulo={p.nome}
+                                                avatar={
+                                                    <AvatarProfissional
+                                                        nome={p.nome}
+                                                        cor={p.cor}
+                                                        fotoUrl={p.fotoUrl}
+                                                    />
+                                                }
+                                            />
+                                        ))}
+                                    </div>
+                                </section>
+
+                                <section
+                                    className="flex min-h-0 flex-1 flex-col rounded-2xl border p-4 sm:p-5"
+                                    style={{ borderColor: 'var(--line)', background: 'var(--card)' }}
+                                >
+                                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                                        <p
+                                            className="text-[11px] font-semibold uppercase tracking-[0.16em]"
+                                            style={{ color: 'var(--copper)' }}
+                                        >
+                                            Horários
+                                        </p>
+                                        {profissionalId != null && dia && (
+                                            <p className="text-xs capitalize" style={{ color: 'var(--muted-foreground)' }}>
+                                                {new Intl.DateTimeFormat('pt-BR', {
+                                                    weekday: 'long',
+                                                    day: 'numeric',
+                                                    month: 'long',
+                                                    timeZone: 'UTC',
+                                                }).format(new Date(`${dia}T12:00:00Z`))}
+                                            </p>
+                                        )}
+                                    </div>
+                                    {profissionalId == null ? (
+                                        <p className="text-sm leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
+                                            Escolha quem vai atender para ver os horários livres no expediente dessa pessoa.
+                                        </p>
+                                    ) : (
+                                        <GradeHorarios
+                                            carregando={
+                                                carregandoHorarios || (carregados !== chaveHorarios && !erro)
+                                            }
+                                            livres={livres}
+                                            selecionado={horario}
+                                            onSelect={setHorario}
+                                        />
+                                    )}
+                                </section>
                             </div>
-                        </form>
+                        </div>
+
+                        <Button
+                            className="mt-6"
+                            fullWidth
+                            disabled={!horario}
+                            onClick={() => seguirComSessao(sessao)}
+                        >
+                            {horario ? `Continuar com ${horario.hora}` : 'Escolha um horário'}
+                        </Button>
                     </Cartao>
                 )}
 
                 {passo === 'cadastro' && (
                     <Cartao>
-                        <Titulo voltar={() => irPara('horario')}>Seus dados</Titulo>
+                        <Titulo voltar={horario ? () => irPara('horario') : undefined}>Seus dados</Titulo>
                         <form
                             className="flex flex-col gap-4"
                             onSubmit={(e) => {

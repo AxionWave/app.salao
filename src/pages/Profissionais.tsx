@@ -11,11 +11,18 @@ import ExpedienteAgenda, {
     type ExpedienteDia,
 } from '@/components/ExpedienteAgenda';
 import { Alert, Badge, Button, Input, Modal, PhoneInput, Switch, Table } from '@/components/ui';
+import RecorteImagem, { type FormatoRecorte } from '@/components/ui/RecorteImagem';
 import { authService } from '@core/services';
 import { mensagemErroHttp, tituloDeMensagem } from '@/exceptions';
 import { somenteDigitos, telefoneValido } from '@/lib/telefone';
 import { pessoaService, type Pessoa } from '@/services/pessoa.service';
 import { perfilAcessoService, ehClienteAdmin, ehFuncionarioLyra, type PerfilAcesso } from '@/services/perfilAcesso.service';
+import {
+    arquivoService,
+    MAX_BYTES_IMAGEM_PUBLICA,
+    MAX_BYTES_ORIGINAL,
+    TIPOS_IMAGEM_PUBLICA,
+} from '@/services/arquivo.service';
 import {
     profissionalService,
     type ImpactoProfissional,
@@ -28,6 +35,8 @@ import { hojeNaEmpresa } from '@/lib/fuso';
 import { useTermos } from '@/contexts/TermosContext';
 
 const PAGE_SIZE = 10;
+const FORMATO_FOTO: FormatoRecorte[] = [{ id: 'avatar', rotulo: 'Foto', proporcao: 1, larguraSaida: 512 }];
+const inputFotoId = 'profissional-foto-input';
 const CORES = [
     { id: 'copper', label: 'Cobre' },
     { id: 'ember', label: 'Âmbar' },
@@ -93,6 +102,9 @@ export default function ProfissionaisPage() {
     const [perfis, setPerfis] = useState<PerfilAcesso[]>([]);
     const [perfisErro, setPerfisErro] = useState('');
     const [cor, setCor] = useState('copper');
+    const [fotoToken, setFotoToken] = useState<string | null>(null);
+    const [paraRecortar, setParaRecortar] = useState<File | null>(null);
+    const [enviandoFoto, setEnviandoFoto] = useState(false);
     const [ativo, setAtivo] = useState(true);
     const [dias, setDias] = useState<Record<number, ExpedienteDia>>(expedientePadrao);
     const [formErro, setFormErro] = useState('');
@@ -205,6 +217,8 @@ export default function ProfissionaisPage() {
         limparPessoa();
         setNome('');
         setCor('copper');
+        setFotoToken(null);
+        setParaRecortar(null);
         setAtivo(true);
         setDias(expedientePadrao());
         setFormErro('');
@@ -219,6 +233,8 @@ export default function ProfissionaisPage() {
         setEditando(p);
         setNome(p.nome);
         setCor(p.cor);
+        setFotoToken(p.fotoToken);
+        setParaRecortar(null);
         setAtivo(p.ativo);
         setDias(expedienteDeIntervalos(p.disponibilidades));
         setFormErro('');
@@ -318,6 +334,7 @@ export default function ProfissionaisPage() {
                 nome: nome.trim(),
                 pessoaId,
                 cor,
+                fotoToken,
                 ativo,
                 disponibilidades: intervalosDoExpediente(dias),
             };
@@ -492,12 +509,23 @@ export default function ProfissionaisPage() {
                                 {itens.map((p) => (
                                     <Table.Row key={p.id} className={p.ativo ? '' : 'opacity-60'}>
                                         <Table.Cell>
-                                            <span className="inline-flex items-center gap-2 font-medium" style={{ color: 'var(--ink)' }}>
-                                                <span
-                                                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                                    style={{ background: `var(--${p.cor})` }}
-                                                    aria-hidden
-                                                />
+                                            <span className="inline-flex items-center gap-2.5 font-medium" style={{ color: 'var(--ink)' }}>
+                                                {p.fotoToken ? (
+                                                    <img
+                                                        src={arquivoService.urlPublica(p.fotoToken)}
+                                                        alt=""
+                                                        className="h-8 w-8 shrink-0 rounded-full object-cover"
+                                                        style={{ border: '1px solid var(--line)' }}
+                                                    />
+                                                ) : (
+                                                    <span
+                                                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                                                        style={{ background: `var(--${p.cor})` }}
+                                                        aria-hidden
+                                                    >
+                                                        {p.nome.trim().charAt(0).toUpperCase() || '?'}
+                                                    </span>
+                                                )}
                                                 {p.nome}
                                             </span>
                                         </Table.Cell>
@@ -588,6 +616,72 @@ export default function ProfissionaisPage() {
                         <Alert titulo="Dados pessoais">{erroPessoa}</Alert>
                     </div>
                 )}
+                <div className="mb-5 flex items-center gap-4">
+                    <div
+                        className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full text-2xl font-semibold text-white"
+                        style={{
+                            background: fotoToken ? 'var(--card)' : `var(--${cor})`,
+                            border: '1px solid var(--line)',
+                        }}
+                    >
+                        {fotoToken ? (
+                            <img src={arquivoService.urlPublica(fotoToken)} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                            (nome.trim().charAt(0).toUpperCase() || '?')
+                        )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <p className="mb-1.5 text-sm font-medium" style={{ color: 'var(--ink)' }}>
+                            Foto
+                        </p>
+                        <p className="mb-2 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                            Aparece no agendamento online. PNG, JPG, WebP ou GIF.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={enviandoFoto || salvando}
+                                onClick={() => document.getElementById(inputFotoId)?.click()}
+                            >
+                                {enviandoFoto ? 'Enviando…' : fotoToken ? 'Trocar' : 'Enviar foto'}
+                            </Button>
+                            {fotoToken && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={enviandoFoto || salvando}
+                                    onClick={() => setFotoToken(null)}
+                                >
+                                    Remover
+                                </Button>
+                            )}
+                        </div>
+                        <input
+                            id={inputFotoId}
+                            type="file"
+                            accept={TIPOS_IMAGEM_PUBLICA.join(',')}
+                            className="hidden"
+                            onChange={(e) => {
+                                const arquivo = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!arquivo) return;
+                                if (!TIPOS_IMAGEM_PUBLICA.includes(arquivo.type)) {
+                                    setFormErro('Use uma imagem PNG, JPG, WebP ou GIF.');
+                                    return;
+                                }
+                                if (arquivo.size > MAX_BYTES_ORIGINAL) {
+                                    setFormErro('A imagem é muito grande (máximo 15 MB).');
+                                    return;
+                                }
+                                setFormErro('');
+                                setParaRecortar(arquivo);
+                            }}
+                        />
+                    </div>
+                </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Input label="Nome" required value={nome} onChange={(e) => setNome(e.target.value)} />
                     <Input
@@ -720,6 +814,39 @@ export default function ProfissionaisPage() {
                     </div>
                 )}
             </Modal>
+
+            {paraRecortar && (
+                <RecorteImagem
+                    arquivo={paraRecortar}
+                    formatos={FORMATO_FOTO}
+                    titulo="Ajustar foto"
+                    descricao="Enquadre o rosto no círculo."
+                    onCancelar={() => setParaRecortar(null)}
+                    onConfirmar={async (imagem) => {
+                        if (imagem.size > MAX_BYTES_IMAGEM_PUBLICA) {
+                            setFormErro('A imagem ajustada passou de 2 MB. Tente diminuir o zoom.');
+                            setParaRecortar(null);
+                            return;
+                        }
+                        setEnviandoFoto(true);
+                        setFormErro('');
+                        try {
+                            const enviado = await arquivoService.enviarImagemPublica(imagem, {
+                                moduloOrigem: 'profissionais',
+                                referenciaExterna: editando ? String(editando.id) : undefined,
+                                descricao: `Foto de ${nome.trim() || 'profissional'}`,
+                            });
+                            setFotoToken(enviado.token);
+                            setParaRecortar(null);
+                        } catch (e) {
+                            setFormErro(mensagemErroHttp(e));
+                            setParaRecortar(null);
+                        } finally {
+                            setEnviandoFoto(false);
+                        }
+                    }}
+                />
+            )}
 
             <Modal
                 aberto={desativando !== null}

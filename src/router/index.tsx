@@ -13,6 +13,7 @@ import ConfirmarPresencaPage from '@/pages/ConfirmarPresenca';
 import PortalPage from '@/pages/Portal';
 import EmpresasPage from '@/pages/Empresas';
 import CadastroClientePage from '@/pages/CadastroCliente';
+import ContaClientePage from '@/pages/ContaCliente';
 import EntrarClientePage from '@/pages/EntrarCliente';
 import ErroRota from '@/components/ErroRota';
 import ModuleProtectedRoute from './ModuleProtectedRoute';
@@ -25,6 +26,7 @@ const rotas: RouteObject[] = [
     { path: '/primeiro-acesso', element: <PrimeiroAcessoPage /> },
     { path: '/c/:token', element: <ConfirmarPresencaPage /> },
     { path: '/empresas', element: <EmpresasPage /> },
+    { path: '/conta', element: <ContaClientePage /> },
     { path: '/cadastro', element: <CadastroClientePage /> },
     { path: '/entrar', element: <EntrarClientePage /> },
     {

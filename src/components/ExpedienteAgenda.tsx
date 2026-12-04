@@ -146,9 +146,22 @@ export default function ExpedienteAgenda({
         });
     };
 
+    /** Copia as faixas do dia aberto para os outros dias ativos (a pausa do almoço vale a semana toda). */
+    const aplicarAosOutrosDias = () => {
+        if (!dia?.ativo) return;
+        const faixas = dia.faixas.map((f) => ({ ...f }));
+        const proximo = { ...dias };
+        for (const d of DIAS) {
+            if (d.id === selecionado || !proximo[d.id]?.ativo) continue;
+            proximo[d.id] = { ativo: true, faixas: faixas.map((f) => ({ ...f })) };
+        }
+        onChange(proximo);
+    };
+
     const podeAdicionar =
         dia?.ativo && dia.faixas.length < MAX_FAIXAS && Math.max(...dia.faixas.map((f) => minutos(f.fim))) <= 22 * 60;
     const minutosDia = minutosCobertos(dia?.faixas ?? []);
+    const outrosAtivos = DIAS.filter((d) => d.id !== selecionado && dias[d.id]?.ativo).length;
 
     const escolher = (id: number) => {
         setSelecionado(id);
@@ -381,6 +394,19 @@ export default function ExpedienteAgenda({
                                         onClick={adicionarFaixa}
                                     >
                                         + Adicionar faixa (ex.: depois do almoço)
+                                    </button>
+                                )}
+                                {dia.ativo && outrosAtivos > 0 && (
+                                    <button
+                                        type="button"
+                                        className="self-start rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                                        style={{
+                                            border: '1px solid var(--line)',
+                                            color: 'var(--muted-foreground)',
+                                        }}
+                                        onClick={aplicarAosOutrosDias}
+                                    >
+                                        Usar o mesmo horário nos outros {outrosAtivos} dias
                                     </button>
                                 )}
                             </div>

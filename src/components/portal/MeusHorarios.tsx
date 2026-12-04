@@ -14,6 +14,7 @@ import {
 } from '@/services/portal.service';
 import {
     AdicionarAgenda,
+    AvatarProfissional,
     brl,
     Cartao,
     GradeHorarios,
@@ -202,9 +203,26 @@ export default function MeusHorarios({ endereco, pagina, conta, voltar, sessaoCa
                                                     Para {a.para}
                                                 </p>
                                             )}
-                                            <p className="mt-0.5 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                                {a.servicos.map((s) => s.nome).join(', ')} · com {a.profissional}
-                                                {a.preco > 0 ? ` · ${brl.format(a.preco)}` : ''}
+                                            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                                                <span>{a.servicos.map((s) => s.nome).join(', ')}</span>
+                                                <span aria-hidden>·</span>
+                                                {(() => {
+                                                    const p = pagina.profissionais.find((x) => x.id === a.profissionalId);
+                                                    return p ? (
+                                                        <span className="inline-flex items-center gap-1.5">
+                                                            <AvatarProfissional nome={p.nome} cor={p.cor} fotoUrl={p.fotoUrl} tamanho={22} />
+                                                            <span style={{ color: 'var(--ink)' }}>{p.nome}</span>
+                                                        </span>
+                                                    ) : (
+                                                        <span>com {a.profissional}</span>
+                                                    );
+                                                })()}
+                                                {a.preco > 0 ? (
+                                                    <>
+                                                        <span aria-hidden>·</span>
+                                                        <span>{brl.format(a.preco)}</span>
+                                                    </>
+                                                ) : null}
                                             </p>
                                         </div>
                                         <Badge size="sm" variant={status.variant}>
@@ -391,6 +409,11 @@ function Remarcar({
     }, [fuso, pagina.janelaDias]);
 
     const carregar = useCallback(async () => {
+        if (profissionalId == null) {
+            setHorarios(null);
+            setCarregando(false);
+            return;
+        }
         setCarregando(true);
         try {
             setHorarios(await portalService.horariosRemarcar(endereco, item.id, dia, profissionalId));
@@ -407,17 +430,19 @@ function Remarcar({
     }, [carregar]);
 
     const atual = new Date(item.inicio).getTime();
-    const mesmoProfissional = profissionalId === null || profissionalId === item.profissionalId;
+    const mesmoProfissional = profissionalId === item.profissionalId;
     const livres = useMemo(
         () =>
-            juntarHorarios(horarios?.profissionais ?? [], profissionalId).filter(
-                (h) => !(mesmoProfissional && new Date(h.inicio).getTime() === atual),
-            ),
+            profissionalId == null
+                ? []
+                : juntarHorarios(horarios?.profissionais ?? [], profissionalId).filter(
+                      (h) => !(mesmoProfissional && new Date(h.inicio).getTime() === atual),
+                  ),
         [horarios, profissionalId, mesmoProfissional, atual],
     );
 
     const confirmar = async () => {
-        if (!horario) return;
+        if (!horario || profissionalId == null) return;
         setOcupado(true);
         setErro('');
         try {
@@ -447,42 +472,55 @@ function Remarcar({
                     {item.servicos.map((s) => s.nome).join(', ')}
                 </p>
 
-                {aptos.length > 1 && (
-                    <div className="mb-4 flex flex-col gap-2">
+                <div className="mb-5">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
+                        Dia
+                    </p>
+                    <SeletorDia
+                        dias={dias}
+                        dia={dia}
+                        onChange={(d) => {
+                            setDia(d);
+                            setHorario(null);
+                            setErro('');
+                        }}
+                    />
+                </div>
+
+                <div className="mb-5 flex flex-col gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
+                        Com quem?
+                    </p>
+                    {aptos.map((p) => (
                         <Opcao
-                            selecionado={profissionalId === null}
+                            key={p.id}
+                            selecionado={profissionalId === p.id}
                             onClick={() => {
-                                setProfissionalId(null);
+                                setProfissionalId(p.id);
                                 setHorario(null);
                             }}
-                            titulo="Sem preferência"
+                            titulo={p.nome}
+                            avatar={<AvatarProfissional nome={p.nome} cor={p.cor} fotoUrl={p.fotoUrl} />}
                         />
-                        {aptos.map((p) => (
-                            <Opcao
-                                key={p.id}
-                                selecionado={profissionalId === p.id}
-                                onClick={() => {
-                                    setProfissionalId(p.id);
-                                    setHorario(null);
-                                }}
-                                titulo={p.nome}
-                            />
-                        ))}
-                    </div>
-                )}
+                    ))}
+                </div>
 
-                <SeletorDia
-                    dias={dias}
-                    dia={dia}
-                    onChange={(d) => {
-                        setDia(d);
-                        setHorario(null);
-                        setErro('');
-                    }}
-                />
-                <GradeHorarios carregando={carregando} livres={livres} selecionado={horario} onSelect={setHorario} />
+                <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
+                        Horários
+                        {profissionalId == null && (
+                            <span className="ml-1 font-normal normal-case tracking-normal">· escolha quem atende primeiro</span>
+                        )}
+                    </p>
+                    <GradeHorarios
+                        carregando={profissionalId != null && carregando}
+                        livres={livres}
+                        selecionado={horario}
+                        onSelect={setHorario}
+                    />
+                </div>
 
-                <Button className="mt-4" fullWidth disabled={!horario || ocupado} onClick={() => void confirmar()}>
+                <Button className="mt-4" fullWidth disabled={!horario || ocupado || profissionalId == null} onClick={() => void confirmar()}>
                     {ocupado ? 'Remarcando…' : horario ? `Remarcar para ${horario.hora}` : 'Escolha o novo horário'}
                 </Button>
             </Cartao>

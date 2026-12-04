@@ -48,7 +48,7 @@ export interface PaginaPortal {
     antecedenciaMinutos: number;
     janelaDias: number;
     servicos: { id: number; nome: string; duracaoMinutos: number; preco: number; profissionalIds: number[] }[];
-    profissionais: { id: number; nome: string; cor: string }[];
+    profissionais: { id: number; nome: string; cor: string; fotoUrl?: string | null }[];
     prazoAlteracaoHoras: number | null;
 }
 
@@ -169,6 +169,9 @@ export interface PortalPublico {
     nome: string;
     logoUrl: string | null;
     apresentacao: string | null;
+    /** Endereço físico do estabelecimento. */
+    enderecoLocal: string | null;
+    telefone: string | null;
 }
 
 const rota = (endereco: string, resto = '') => `/${encodeURIComponent(endereco)}${resto}`;
@@ -191,6 +194,21 @@ export const portalService = {
 
     async entrarComSenha(email: string, senha: string): Promise<SessaoCliente> {
         const { data } = await contaPublica.post<SessaoCliente>('/conta/entrar', { email, senha });
+        return data;
+    },
+
+    async entrarComCodigoConta(email: string, codigo: string): Promise<SessaoCliente> {
+        const { data } = await contaPublica.post<SessaoCliente>('/conta/entrar-codigo', { email, codigo });
+        return data;
+    },
+
+    async obterContaHub(): Promise<ContaCliente> {
+        const { data } = await contaPublica.get<ContaCliente>('/conta');
+        return data;
+    },
+
+    async atualizarContaHub(nome: string, telefone: string): Promise<ContaCliente> {
+        const { data } = await contaPublica.put<ContaCliente>('/conta', { nome, telefone });
         return data;
     },
 
