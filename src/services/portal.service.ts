@@ -147,16 +147,57 @@ const publico = axios.create({
     headers: { 'Content-Type': 'application/json' },
 });
 
+/** Conta e lista de empresas, fora da página de um salão. */
+const contaPublica = axios.create({
+    baseURL: `${API_CONFIG.productApi}${API_CONFIG.productBase}/publico`,
+    headers: { 'Content-Type': 'application/json' },
+});
+
 publico.interceptors.request.use((config) => {
     const token = sessaoSalva()?.token;
     if (token) config.headers.Authorization = `Bearer ${token}`;
     return config;
 });
+contaPublica.interceptors.request.use((config) => {
+    const token = sessaoSalva()?.token;
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+    return config;
+});
+
+export interface PortalPublico {
+    endereco: string;
+    nome: string;
+    logoUrl: string | null;
+    apresentacao: string | null;
+}
 
 const rota = (endereco: string, resto = '') => `/${encodeURIComponent(endereco)}${resto}`;
 const baseConfig = `${API_CONFIG.productBase}/configuracao/portal`;
 
 export const portalService = {
+    async portais(): Promise<PortalPublico[]> {
+        const { data } = await contaPublica.get<PortalPublico[]>('/portais');
+        return data;
+    },
+
+    async pedirCodigoConta(email: string): Promise<void> {
+        await contaPublica.post('/conta/codigo', { email });
+    },
+
+    async cadastrarConta(email: string, codigo: string, senha: string, nome?: string): Promise<SessaoCliente> {
+        const { data } = await contaPublica.post<SessaoCliente>('/conta/cadastro', { email, codigo, senha, nome });
+        return data;
+    },
+
+    async entrarComSenha(email: string, senha: string): Promise<SessaoCliente> {
+        const { data } = await contaPublica.post<SessaoCliente>('/conta/entrar', { email, senha });
+        return data;
+    },
+
+    async definirSenha(senha: string): Promise<void> {
+        await contaPublica.put('/conta/senha', { senha });
+    },
+
     async pagina(endereco: string): Promise<PaginaPortal> {
         const { data } = await publico.get<PaginaPortal>(rota(endereco));
         return data;

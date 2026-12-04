@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import MeusHorarios from '@/components/portal/MeusHorarios';
 import {
@@ -151,6 +151,9 @@ export default function PortalPage() {
     const [sessao, setSessao] = useState<SessaoCliente | null>(() => sessaoSalva());
     const [email, setEmail] = useState(() => sessaoSalva()?.conta.email ?? '');
     const [codigo, setCodigo] = useState('');
+    const [senha, setSenha] = useState('');
+    /** Na tela de entrar: código por e-mail (padrão) ou senha da conta Lyra. */
+    const [modoEntrar, setModoEntrar] = useState<'codigo' | 'senha'>('codigo');
     const [reenvioEm, setReenvioEm] = useState(0);
     const [nome, setNome] = useState('');
     const [telefone, setTelefone] = useState('');
@@ -376,6 +379,23 @@ export default function PortalPage() {
             const s = await portalService.entrar(endereco, email.trim(), codigo);
             salvarSessao(s);
             setSessao(s);
+            if (destino === 'meus') irPara('meus');
+            else seguirComSessao(s);
+        } catch (e) {
+            setErro(mensagemErroHttp(e));
+        } finally {
+            setOcupado(false);
+        }
+    };
+
+    const entrarComSenha = async () => {
+        setOcupado(true);
+        setErro('');
+        try {
+            const s = await portalService.entrarComSenha(email.trim(), senha);
+            salvarSessao(s);
+            setSessao(s);
+            setSenha('');
             if (destino === 'meus') irPara('meus');
             else seguirComSessao(s);
         } catch (e) {
@@ -778,32 +798,123 @@ export default function PortalPage() {
 
                 {passo === 'email' && (
                     <Cartao>
-                        <Titulo voltar={() => irPara(destino === 'meus' ? 'servicos' : 'horario')}>Seu e-mail</Titulo>
-                        <form
-                            className="flex flex-col gap-4"
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                void pedirCodigo();
-                            }}
-                        >
-                            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-                                {destino === 'meus' ? 'Use o e-mail com que você marcou. ' : ''}
-                                Vamos mandar um código de 6 números para confirmar que é você. Sem senha.
-                            </p>
-                            <Input
-                                id="portal-email"
-                                label="E-mail"
-                                type="email"
-                                autoComplete="email"
-                                inputMode="email"
-                                required
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                            />
-                            <Button type="submit" disabled={ocupado || !email.includes('@')}>
-                                {ocupado ? 'Enviando…' : 'Enviar código'}
-                            </Button>
-                        </form>
+                        <Titulo voltar={() => irPara(destino === 'meus' ? 'servicos' : 'horario')}>Entrar</Titulo>
+                        <div className="mb-4 flex gap-2 text-sm">
+                            <button
+                                type="button"
+                                className="rounded-lyra border px-3 py-1.5 font-medium"
+                                style={{
+                                    borderColor: modoEntrar === 'codigo' ? 'var(--copper)' : 'var(--line)',
+                                    background:
+                                        modoEntrar === 'codigo'
+                                            ? 'color-mix(in oklab, var(--copper) 12%, var(--panel))'
+                                            : 'var(--card)',
+                                    color: 'var(--ink)',
+                                }}
+                                onClick={() => {
+                                    setModoEntrar('codigo');
+                                    setErro('');
+                                }}
+                            >
+                                Código por e-mail
+                            </button>
+                            <button
+                                type="button"
+                                className="rounded-lyra border px-3 py-1.5 font-medium"
+                                style={{
+                                    borderColor: modoEntrar === 'senha' ? 'var(--copper)' : 'var(--line)',
+                                    background:
+                                        modoEntrar === 'senha'
+                                            ? 'color-mix(in oklab, var(--copper) 12%, var(--panel))'
+                                            : 'var(--card)',
+                                    color: 'var(--ink)',
+                                }}
+                                onClick={() => {
+                                    setModoEntrar('senha');
+                                    setErro('');
+                                }}
+                            >
+                                Senha
+                            </button>
+                        </div>
+                        {modoEntrar === 'codigo' ? (
+                            <form
+                                className="flex flex-col gap-4"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    void pedirCodigo();
+                                }}
+                            >
+                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                                    {destino === 'meus' ? 'Use o e-mail com que você marcou. ' : ''}
+                                    Mandamos um código de 6 números. Sem precisar de senha.
+                                </p>
+                                <Input
+                                    id="portal-email"
+                                    label="E-mail"
+                                    type="email"
+                                    autoComplete="email"
+                                    inputMode="email"
+                                    required
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                />
+                                <Button type="submit" disabled={ocupado || !email.includes('@')}>
+                                    {ocupado ? 'Enviando…' : 'Enviar código'}
+                                </Button>
+                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                                    <Link to="/cadastro" className="underline" style={{ color: 'var(--copper)' }}>
+                                        Criar conta com senha
+                                    </Link>
+                                    {' · '}
+                                    <Link to="/empresas" className="underline" style={{ color: 'var(--copper)' }}>
+                                        Ver empresas
+                                    </Link>
+                                </p>
+                            </form>
+                        ) : (
+                            <form
+                                className="flex flex-col gap-4"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    void entrarComSenha();
+                                }}
+                            >
+                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                                    Conta Lyra com senha. Serve para esta e outras empresas.
+                                </p>
+                                <Input
+                                    id="portal-email-senha"
+                                    label="E-mail"
+                                    type="email"
+                                    autoComplete="email"
+                                    required
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                />
+                                <Input
+                                    id="portal-senha"
+                                    label="Senha"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    required
+                                    value={senha}
+                                    onChange={(e) => setSenha(e.target.value)}
+                                />
+                                <Button type="submit" disabled={ocupado || !email.includes('@') || senha.length < 8}>
+                                    {ocupado ? 'Entrando…' : 'Entrar'}
+                                </Button>
+                                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                                    <Link to="/cadastro" className="underline" style={{ color: 'var(--copper)' }}>
+                                        Criar conta
+                                    </Link>
+                                    {' · '}
+                                    <Link to="/empresas" className="underline" style={{ color: 'var(--copper)' }}>
+                                        Ver empresas
+                                    </Link>
+                                </p>
+                            </form>
+                        )}
                     </Cartao>
                 )}
 

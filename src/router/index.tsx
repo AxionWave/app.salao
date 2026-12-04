@@ -11,6 +11,9 @@ import PerfilPage from '@/pages/Perfil';
 import PrimeiroAcessoPage from '@/pages/PrimeiroAcesso';
 import ConfirmarPresencaPage from '@/pages/ConfirmarPresenca';
 import PortalPage from '@/pages/Portal';
+import EmpresasPage from '@/pages/Empresas';
+import CadastroClientePage from '@/pages/CadastroCliente';
+import EntrarClientePage from '@/pages/EntrarCliente';
 import ErroRota from '@/components/ErroRota';
 import ModuleProtectedRoute from './ModuleProtectedRoute';
 import ProtectedRoute from './ProtectedRoute';
@@ -21,6 +24,9 @@ const rotas: RouteObject[] = [
     { path: '/login', element: <LoginPage /> },
     { path: '/primeiro-acesso', element: <PrimeiroAcessoPage /> },
     { path: '/c/:token', element: <ConfirmarPresencaPage /> },
+    { path: '/empresas', element: <EmpresasPage /> },
+    { path: '/cadastro', element: <CadastroClientePage /> },
+    { path: '/entrar', element: <EntrarClientePage /> },
     {
         path: '/perfil',
         element: (
